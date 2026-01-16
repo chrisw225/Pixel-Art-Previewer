@@ -56,7 +56,15 @@
         .file-upload-btn:hover { background-color: #0056b3; }
 
         label { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 0.9rem; }
-        input[type="range"] { cursor: pointer; width: 120px; }
+        
+        /* 統一樣式 */
+        input[type="range"] { cursor: pointer; }
+        
+        /* 縮放大小拉桿 */
+        #zoomRange { width: 120px; }
+        
+        /* 速度調整拉桿 (稍微短一點) */
+        #speedRange { width: 80px; }
 
         /* 全螢幕預覽區域 */
         #preview-container {
@@ -126,12 +134,18 @@
             <input type="file" id="fileInput" accept="image/png, image/gif, image/jpeg">
         </label>
 
-        <label>
+        <label title="縮放比例">
             🔍 <span id="zoomVal">400%</span>
-            <input type="range" id="zoomRange" min="10" max="2000" step="10" value="400">
+            <input type="range" id="zoomRange" min="10" max="2000" step="5" value="400">
         </label>
 
-        <label style="background: rgba(255,255,255,0.1); padding: 5px 10px; border-radius: 4px;">
+        <!-- 新增：滾輪速度調整 -->
+        <label title="滾輪縮放靈敏度" style="border-left: 1px solid rgba(255,255,255,0.2); padding-left: 15px;">
+            🚀 <span id="speedVal">x1.0</span>
+            <input type="range" id="speedRange" min="0.1" max="5.0" step="0.1" value="1.0">
+        </label>
+
+        <label style="background: rgba(255,255,255,0.1); padding: 5px 10px; border-radius: 4px; margin-left: 5px;">
             <input type="checkbox" id="pixelMode" checked>
             ⚡ 硬邊
         </label>
@@ -149,6 +163,8 @@
         const emptyMsg = document.querySelector('.empty-msg');
         const zoomRange = document.getElementById('zoomRange');
         const zoomVal = document.getElementById('zoomVal');
+        const speedRange = document.getElementById('speedRange');
+        const speedVal = document.getElementById('speedVal');
         const pixelMode = document.getElementById('pixelMode');
         const previewContainer = document.getElementById('preview-container');
 
@@ -211,13 +227,26 @@
             updateZoom();
         });
 
+        // 速度調整顯示
+        speedRange.addEventListener('input', function() {
+            speedVal.textContent = 'x' + parseFloat(this.value).toFixed(1);
+        });
+
         previewContainer.addEventListener('wheel', function(e) {
             e.preventDefault();
-            const direction = e.deltaY > 0 ? -1 : 1;
-            const step = 80; 
+            
+            // 讀取當前的速度設定
+            const speed = parseFloat(speedRange.value);
+            
+            // 計算縮放量：反轉 deltaY (因為滾輪向下通常是正值，但我們習慣向下縮小) 並乘上速度倍率
+            const delta = -e.deltaY * speed; 
+
             let currentVal = parseInt(zoomRange.value);
-            let newVal = currentVal + (direction * step);
+            let newVal = currentVal + delta;
+            
+            // 限制範圍
             newVal = Math.max(parseInt(zoomRange.min), Math.min(parseInt(zoomRange.max), newVal));
+            
             zoomRange.value = newVal;
             zoomVal.textContent = newVal + '%';
             updateZoom();

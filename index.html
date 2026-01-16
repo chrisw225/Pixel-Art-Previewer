@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pixel Art 專用預覽器 (無模糊)</title>
+    <style>
+        body {
+            background-color: #2b2b2b;
+            color: #eee;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 0; /* 移除內距 */
+            margin: 0;
+            height: 100vh;
+            width: 100vw;
+            overflow: hidden;
+        }
+
+        /* 標題已移除 */
+
+        .controls {
+            position: absolute; /* 懸浮定位 */
+            top: 20px;
+            left: 20px;
+            background: rgba(68, 68, 68, 0.85); /* 半透明背景 */
+            backdrop-filter: blur(5px); /* 磨砂玻璃效果 */
+            padding: 15px 20px;
+            border-radius: 12px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.4);
+            display: flex;
+            gap: 20px;
+            align-items: center;
+            flex-wrap: wrap;
+            z-index: 100; /* 確保在最上層 */
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+
+        input[type="file"] { display: none; }
+        
+        .file-upload-btn {
+            background-color: #007bff;
+            color: white;
+            padding: 8px 12px; /* 稍微調整 padding 適應純圖示 */
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: bold;
+            font-size: 1.2rem; /* 加大圖示 */
+            transition: 0.2s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .file-upload-btn:hover { background-color: #0056b3; }
+
+        label { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 0.9rem; }
+        input[type="range"] { cursor: pointer; width: 120px; }
+
+        /* 全螢幕預覽區域 */
+        #preview-container {
+            width: 100%;
+            height: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            
+            overflow: hidden;
+            cursor: grab;
+            
+            /* 移除預設邊框，改為全螢幕背景 */
+            border: none;
+            position: relative;
+            background-image: 
+                linear-gradient(45deg, #3a3a3a 25%, transparent 25%), 
+                linear-gradient(-45deg, #3a3a3a 25%, transparent 25%), 
+                linear-gradient(45deg, transparent 75%, #3a3a3a 75%), 
+                linear-gradient(-45deg, transparent 75%, #3a3a3a 75%);
+            background-size: 20px 20px;
+            background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+            transition: background-color 0.2s;
+            user-select: none;
+        }
+
+        #preview-container.grabbing { cursor: grabbing !important; }
+
+        /* 拖放時的特效：加上藍色邊框提示 */
+        #preview-container.drag-over {
+            background-color: rgba(0, 123, 255, 0.1);
+            box-shadow: inset 0 0 0 4px #007bff; /* 使用 inset shadow 模擬邊框以免影響版面 */
+        }
+
+        .pixelated {
+            image-rendering: -moz-crisp-edges;
+            image-rendering: -webkit-optimize-contrast;
+            image-rendering: crisp-edges;
+            image-rendering: pixelated;
+            box-shadow: 0 0 30px rgba(0,0,0,0.5); /* 加強一點陰影 */
+        }
+
+        .smooth { image-rendering: auto; }
+
+        img {
+            max-width: none;
+            pointer-events: none;
+            transform-origin: center center;
+        }
+        
+        .empty-msg { 
+            font-style: italic; 
+            color: #aaa; 
+            pointer-events: none; 
+            background: rgba(0,0,0,0.5);
+            padding: 10px 20px;
+            border-radius: 20px;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 懸浮控制列 -->
+    <div class="controls">
+        <label class="file-upload-btn" title="開啟圖片">
+            📂
+            <input type="file" id="fileInput" accept="image/png, image/gif, image/jpeg">
+        </label>
+
+        <label>
+            🔍 <span id="zoomVal">400%</span>
+            <input type="range" id="zoomRange" min="10" max="2000" step="10" value="400">
+        </label>
+
+        <label style="background: rgba(255,255,255,0.1); padding: 5px 10px; border-radius: 4px;">
+            <input type="checkbox" id="pixelMode" checked>
+            ⚡ 硬邊
+        </label>
+    </div>
+
+    <!-- 全螢幕容器 -->
+    <div id="preview-container">
+        <span class="empty-msg">拖放圖片到任意處 或 點擊左上角開啟</span>
+        <img id="previewImg" style="display:none;">
+    </div>
+
+    <script>
+        const fileInput = document.getElementById('fileInput');
+        const previewImg = document.getElementById('previewImg');
+        const emptyMsg = document.querySelector('.empty-msg');
+        const zoomRange = document.getElementById('zoomRange');
+        const zoomVal = document.getElementById('zoomVal');
+        const pixelMode = document.getElementById('pixelMode');
+        const previewContainer = document.getElementById('preview-container');
+
+        let originalWidth = 0;
+        let panX = 0;
+        let panY = 0;
+
+        function loadImage(file) {
+            if (!file) return;
+            if (!file.type.startsWith('image/')) {
+                alert('這看起來不是圖片喔！請拖放 PNG, JPG 或 GIF。');
+                return;
+            }
+            const reader = new FileReader();
+            reader.onload = function(event) {
+                previewImg.src = event.target.result;
+                previewImg.style.display = 'block';
+                emptyMsg.style.display = 'none';
+                
+                panX = 0;
+                panY = 0;
+                updateTransform();
+
+                previewImg.onload = function() {
+                    originalWidth = previewImg.naturalWidth;
+                    updateZoom();
+                }
+            };
+            reader.readAsDataURL(file);
+        }
+
+        fileInput.addEventListener('change', (e) => loadImage(e.target.files[0]));
+
+        previewContainer.addEventListener('dragover', (e) => {
+            e.preventDefault(); e.stopPropagation();
+            previewContainer.classList.add('drag-over');
+        });
+        previewContainer.addEventListener('dragleave', (e) => {
+            e.preventDefault(); e.stopPropagation();
+            previewContainer.classList.remove('drag-over');
+        });
+        previewContainer.addEventListener('drop', (e) => {
+            e.preventDefault(); e.stopPropagation();
+            previewContainer.classList.remove('drag-over');
+            if (e.dataTransfer.files.length > 0) loadImage(e.dataTransfer.files[0]);
+        });
+
+        function updateZoom() {
+            if (originalWidth === 0) return;
+            const newWidth = originalWidth * (zoomRange.value / 100);
+            previewImg.style.width = newWidth + 'px';
+        }
+
+        function updateTransform() {
+            previewImg.style.transform = `translate(${panX}px, ${panY}px)`;
+        }
+
+        zoomRange.addEventListener('input', function() {
+            zoomVal.textContent = this.value + '%';
+            updateZoom();
+        });
+
+        previewContainer.addEventListener('wheel', function(e) {
+            e.preventDefault();
+            const direction = e.deltaY > 0 ? -1 : 1;
+            const step = 80; 
+            let currentVal = parseInt(zoomRange.value);
+            let newVal = currentVal + (direction * step);
+            newVal = Math.max(parseInt(zoomRange.min), Math.min(parseInt(zoomRange.max), newVal));
+            zoomRange.value = newVal;
+            zoomVal.textContent = newVal + '%';
+            updateZoom();
+        });
+
+        let isPanning = false;
+        let startX, startY;
+
+        previewContainer.addEventListener('mousedown', (e) => {
+            if (previewImg.style.display === 'none') return;
+            if (e.button !== 0) return;
+
+            isPanning = true;
+            previewContainer.classList.add('grabbing');
+            startX = e.clientX;
+            startY = e.clientY;
+        });
+
+        const stopPanning = () => {
+            isPanning = false;
+            previewContainer.classList.remove('grabbing');
+        };
+
+        window.addEventListener('mouseup', stopPanning);
+
+        window.addEventListener('mousemove', (e) => {
+            if (!isPanning) return;
+            e.preventDefault();
+            const dx = e.clientX - startX;
+            const dy = e.clientY - startY;
+            panX += dx;
+            panY += dy;
+            updateTransform();
+            startX = e.clientX;
+            startY = e.clientY;
+        });
+
+        pixelMode.addEventListener('change', function() {
+            previewImg.className = this.checked ? 'pixelated' : 'smooth';
+        });
+        previewImg.className = 'pixelated';
+
+    </script>
+
+</body>
+</html>
